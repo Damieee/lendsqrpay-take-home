@@ -1,0 +1,77 @@
+import request from 'supertest';
+import { createApp } from '../../src/app';
+import { db } from '../../src/db/knex';
+import { closeConnections, createUserWithWallet, resetDatabase, walletBalance } from '../helpers/factories';
+
+const app = createApp();
+
+describe('POST /wallet/transfers', () => {
+  beforeEach(resetDatabase);
+  afterAll(closeConnections);
+
+  it('moves money between wallets and charges a fee', async () => {
+    const sender = await createUserWithWallet(20_000);
+    const receiver = await createUserWithWallet(0);
+
+    const res = await request(app)
+      .post('/wallet/transfers')
+      .set('Authorization', `Bearer ${sender.token}`)
+      .set('Idempotency-Key', 'transfer-test-0001')
+      .send({ accountNumber: receiver.accountNumber, amount: 5_000, narration: 'Rent' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.fee).toBe(25);
+    expect(await walletBalance(sender.user.walletId)).toBe(14_975);
+    expect(await walletBalance(receiver.user.walletId)).toBe(5_000);
+
+    const entries = await db('ledger_entries').where({ reference: res.body.data.reference });
+    expect(entries).toHaveLength(3);
+  });
+
+  it('replays the stored response when the same Idempotency-Key is retried', async () => {
+    const sender = await createUserWithWallet(20_000);
+    const receiver = await createUserWithWallet(0);
+    const send = () =>
+      request(app)
+        .post('/wallet/transfers')
+        .set('Authorization', `Bearer ${sender.token}`)
+        .set('Idempotency-Key', 'transfer-test-0002')
+        .send({ accountNumber: receiver.accountNumber, amount: 1_000 });
+
+    const first = await send();
+    const second = await send();
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.headers['idempotent-replayed']).toBe('true');
+    expect(second.body.data.reference).toBe(first.body.data.reference);
+    expect(await walletBalance(sender.user.walletId)).toBe(18_990);
+  });
+
+  it('rejects transfers above the available balance', async () => {
+    const sender = await createUserWithWallet(1_000);
+    const receiver = await createUserWithWallet(0);
+
+    const res = await request(app)
+      .post('/wallet/transfers')
+      .set('Authorization', `Bearer ${sender.token}`)
+      .set('Idempotency-Key', 'transfer-test-0003')
+      .send({ accountNumber: receiver.accountNumber, amount: 1_000 });
+
+    expect(res.status).toBe(422);
+    expect(res.body.error.code).toBe('INSUFFICIENT_FUNDS');
+    expect(await walletBalance(sender.user.walletId)).toBe(1_000);
+  });
+
+  it('requires an Idempotency-Key header', async () => {
+    const sender = await createUserWithWallet(5_000);
+    const receiver = await createUserWithWallet(0);
+
+    const res = await request(app)
+      .post('/wallet/transfers')
+      .set('Authorization', `Bearer ${sender.token}`)
+      .send({ accountNumber: receiver.accountNumber, amount: 1_000 });
+
+    expect(res.status).toBe(422);
+  });
+});

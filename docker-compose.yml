@@ -1,0 +1,90 @@
+name: lendsqrpay
+
+x-api-env: &api-env
+  NODE_ENV: development
+  LOG_LEVEL: info
+  DB_HOST: mysql
+  DB_USER: lendsqrpay
+  DB_PASSWORD: lendsqrpay
+  DB_NAME: lendsqrpay
+  REDIS_URL: redis://redis:6379
+  ADJUTOR_BASE_URL: http://adjutor-mock:4010/v2
+  CORS_ORIGINS: http://localhost:3000
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: lendsqrpay
+      MYSQL_USER: lendsqrpay
+      MYSQL_PASSWORD: lendsqrpay
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci", "--default-time-zone=+00:00"]
+    ports: ["3306:3306"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./infra/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6378:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  adjutor-mock:
+    build: ./tools/adjutor-mock
+    environment:
+      KARMA_LATENCY_MS: 150
+    ports: ["4010:4010"]
+
+  api:
+    build:
+      context: ./api
+      target: dev
+    environment: *api-env
+    ports: ["4000:4000"]
+    volumes:
+      - ./api/src:/app/src
+      - ./api/tests:/app/tests
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      adjutor-mock: { condition: service_started }
+
+  worker:
+    build:
+      context: ./api
+      target: dev
+    command: ["npm", "run", "dev:worker"]
+    environment: *api-env
+    volumes:
+      - ./api/src:/app/src
+    depends_on:
+      api: { condition: service_started }
+
+  web:
+    build:
+      context: ./web
+      target: dev
+    environment:
+      API_URL: http://api:4000
+    ports: ["3000:3000"]
+    volumes:
+      - ./web/app:/app/app
+      - ./web/components:/app/components
+      - ./web/hooks:/app/hooks
+      - ./web/lib:/app/lib
+    depends_on:
+      api: { condition: service_started }
+
+volumes:
+  mysql-data:

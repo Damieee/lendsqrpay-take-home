@@ -1,0 +1,25 @@
+import { clock } from './clock';
+
+export const BUSINESS_TIMEZONE = 'Africa/Lagos';
+
+export function addMonths(date: Date, months: number): Date {
+  const result = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const targetMonth = result.getUTCMonth() + months;
+  result.setUTCDate(1);
+  result.setUTCMonth(targetMonth);
+  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+  result.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+  return result;
+}
+
+export function toDateString(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function parseDateString(value: string): Date {
+  return new Date(`${value}T00:00:00.000Z`);
+}
+
+export function isPastDue(dueDate: string, now: Date = clock.now()): boolean {
+  return parseDateString(dueDate).getTime() < now.getTime();
+}
