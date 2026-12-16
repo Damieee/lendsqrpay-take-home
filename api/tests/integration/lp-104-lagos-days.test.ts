@@ -62,9 +62,15 @@ describe('LP-104: a loan is overdue only once its due date has ended in Lagos', 
       { status: 'overdue' },
     );
     clock.freeze(new Date('2025-06-10T08:00:00.000Z'));
-    const call = request(app).post(`/loans/${loanId}/repayments`).set('Authorization', `Bearer ${borrower.token}`);
+    const auth = ['Authorization', `Bearer ${borrower.token}`] as const;
+    const [arrears] = (await request(app).get(`/loans/${loanId}`).set(...auth)).body.data.schedule;
 
-    expect((await call.send({ amount: 10_500 })).body.data.loan.status).toBe('active');
+    const res = await request(app)
+      .post(`/loans/${loanId}/repayments`)
+      .set(...auth)
+      .send({ amount: arrears.amount + arrears.lateFee });
+
+    expect(res.body.data.loan.status).toBe('active');
   });
 
   it('counts due dates from the Lagos day of disbursement, and stamps rows with the business clock', async () => {

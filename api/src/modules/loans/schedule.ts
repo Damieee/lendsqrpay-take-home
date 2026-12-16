@@ -90,36 +90,60 @@ export function alignSchedule(schedule: Instalment[], loan: { principal: number;
   return [...schedule.slice(0, -1), { ...last, principal, interest, amount, amountPaid, status }];
 }
 
-export function outstandingOnSchedule(schedule: Instalment[]): number {
-  return roundMoney(schedule.reduce((total, instalment) => total + (instalment.amount - instalment.amountPaid), 0));
+/** An instalment as allocation sees it. Without fee fields it has no fees. */
+type Payable = Instalment & { lateFee?: number; lateFeePaid?: number };
+
+export interface Allocation {
+  number: number;
+  lateFee: number;
+  interest: number;
+  principal: number;
 }
 
-export function allocateRepayment(
-  schedule: Instalment[],
+const unpaidFee = (item: Payable) => roundMoney((item.lateFee ?? 0) - (item.lateFeePaid ?? 0));
+
+const isSettled = (item: Payable) => item.status === 'paid' && unpaidFee(item) <= 0;
+
+/**
+ * Settles the oldest instalment completely before the next, and within one: late fees, then interest,
+ * then principal. `amountPaid` counts interest and principal only.
+ */
+export function allocateRepayment<T extends Payable>(
+  schedule: T[],
   amount: number,
   paidAt: Date,
-): { schedule: Instalment[]; allocated: number } {
+): { schedule: T[]; allocated: number; allocations: Allocation[] } {
   let remaining = amount;
-  const updated = schedule.map((instalment) => {
-    if (remaining <= 0 || instalment.status === 'paid') {
-      return instalment;
+  const allocations: Allocation[] = [];
+  const take = (owed: number) => {
+    const taken = Math.min(Math.max(owed, 0), remaining);
+    remaining = roundMoney(remaining - taken);
+    return taken;
+  };
+
+  const updated = schedule.map((item) => {
+    if (remaining <= 0 || isSettled(item)) {
+      return item;
     }
-    const due = roundMoney(instalment.amount - instalment.amountPaid);
-    const applied = Math.min(due, remaining);
-    remaining = roundMoney(remaining - applied);
-    const amountPaid = roundMoney(instalment.amountPaid + applied);
-    const fullyPaid = amountPaid >= instalment.amount;
+    const lateFee = take(unpaidFee(item));
+    const interest = take(roundMoney(item.interest - item.amountPaid));
+    const principal = take(roundMoney(item.amount - item.amountPaid - interest));
+    allocations.push({ number: item.number, lateFee, interest, principal });
+
+    const amountPaid = roundMoney(item.amountPaid + interest + principal);
+    const fullyPaid = amountPaid >= item.amount;
     return {
-      ...instalment,
+      ...item,
       amountPaid,
-      status: fullyPaid ? ('paid' as const) : ('partially_paid' as const),
-      paidAt: fullyPaid ? paidAt.toISOString() : instalment.paidAt,
+      ...(item.lateFee === undefined ? {} : { lateFeePaid: roundMoney((item.lateFeePaid ?? 0) + lateFee) }),
+      status: fullyPaid ? ('paid' as const) : amountPaid > 0 ? ('partially_paid' as const) : item.status,
+      paidAt: fullyPaid ? (item.paidAt ?? paidAt.toISOString()) : item.paidAt,
     };
   });
 
-  return { schedule: updated, allocated: roundMoney(amount - remaining) };
+  return { schedule: updated, allocated: roundMoney(amount - remaining), allocations };
 }
 
-export function nextDueDate(schedule: Instalment[]): string | null {
-  return schedule.find((instalment) => instalment.status !== 'paid')?.dueDate ?? null;
+export function nextDueDate(schedule: Payable[]): string | null {
+  return schedule.find((item) => !isSettled(item))?.dueDate ?? null;
 }

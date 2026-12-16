@@ -27,6 +27,8 @@ const schema = z.object({
   LOAN_MONTHLY_INTEREST_RATE: z.coerce.number().nonnegative().default(0.05),
   LOAN_MIN_PRINCIPAL: z.coerce.number().positive().default(5000),
   LOAN_MAX_PRINCIPAL: z.coerce.number().positive().default(500000),
+  LATE_FEE_DAILY_RATE: z.coerce.number().nonnegative().default(0.005),
+  LATE_FEE_CAP_RATE: z.coerce.number().nonnegative().default(0.2),
   LOAN_MAX_TENURE_MONTHS: z.coerce.number().int().positive().default(6),
   OVERDUE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
 });
@@ -76,6 +78,10 @@ export const config = {
     minPrincipal: env.LOAN_MIN_PRINCIPAL,
     maxPrincipal: env.LOAN_MAX_PRINCIPAL,
     maxTenureMonths: env.LOAN_MAX_TENURE_MONTHS,
+  },
+  lateFees: {
+    dailyRate: env.LATE_FEE_DAILY_RATE,
+    capRate: env.LATE_FEE_CAP_RATE,
   },
   jobs: {
     overdueSweepIntervalMs: env.OVERDUE_SWEEP_INTERVAL_MS,
