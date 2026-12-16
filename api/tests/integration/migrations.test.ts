@@ -52,7 +52,7 @@ describe('migrations on production-shaped data', () => {
   });
   beforeEach(({ skip }) => skip(!allowed, 'needs a user that may create databases'));
   afterAll(async () => {
-    await db.raw('DROP DATABASE IF EXISTS ??', [DATABASE]);
+    if (allowed) await db.raw('DROP DATABASE IF EXISTS ??', [DATABASE]);
     await db.destroy();
   });
 
