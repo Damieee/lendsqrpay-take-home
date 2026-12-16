@@ -5,6 +5,7 @@ declare global {
     interface Request {
       id: string;
       user?: AuthenticatedUser;
+      rawBody?: Buffer;
       validated?: Partial<Record<'body' | 'query' | 'params', unknown>>;
     }
   }

@@ -31,7 +31,17 @@ export function createApp() {
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigins, credentials: true }));
   app.use(compression());
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      // The provider signs the exact bytes it sent, so keep them for the webhook route.
+      verify: (req, _res, raw) => {
+        if (req.url?.startsWith('/webhooks')) {
+          (req as express.Request).rawBody = raw;
+        }
+      },
+    }),
+  );
 
   app.use('/health', healthRouter);
   app.use('/auth', authRouter);
