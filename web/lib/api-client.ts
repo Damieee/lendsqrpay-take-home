@@ -23,6 +23,8 @@ interface RequestOptions {
 const BASE_PATH = '/api/backend';
 const RETRY_DELAYS_MS = [300, 900];
 
+const wait = (attempt: number) => new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt] ?? 1500));
+
 async function send<T>(path: string, options: RequestOptions, attempt: number): Promise<T> {
   let response: Response;
   try {
@@ -40,7 +42,7 @@ async function send<T>(path: string, options: RequestOptions, attempt: number): 
   } catch (error) {
     const retries = options.retries ?? 0;
     if (attempt < retries && !(error instanceof DOMException && error.name === 'AbortError')) {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt] ?? 1500));
+      await wait(attempt);
       return send<T>(path, options, attempt + 1);
     }
     throw new ApiError(0, 'NETWORK_ERROR', 'We could not reach LendsqrPay. Check your connection and try again.');
@@ -53,6 +55,11 @@ async function send<T>(path: string, options: RequestOptions, attempt: number): 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const body = payload as ApiErrorBody | null;
+    // The first attempt reached the API and is still running: ask again with the same key.
+    if (body?.error?.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS' && attempt < (options.retries ?? 0)) {
+      await wait(attempt);
+      return send<T>(path, options, attempt + 1);
+    }
     throw new ApiError(
       response.status,
       body?.error?.code ?? 'UNKNOWN',

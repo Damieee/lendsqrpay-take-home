@@ -27,7 +27,7 @@ function estimateFee(amount: number) {
   if (!Number.isFinite(amount) || amount <= 0) {
     return 0;
   }
-  return Math.min(Math.max(amount * 0.005, 10), 100);
+  return Math.min(Math.max(Math.round(Number((amount * 0.5).toPrecision(15))) / 100, 10), 100);
 }
 
 export function TransferForm() {
@@ -86,7 +86,7 @@ export function TransferForm() {
         </div>
       </dl>
 
-      <Button type="submit" size="lg" variant="brand">
+      <Button type="submit" size="lg" variant="brand" disabled={transfer.isPending}>
         {transfer.isPending ? <Spinner /> : null}
         Send money
       </Button>
