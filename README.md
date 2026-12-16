@@ -7,6 +7,9 @@ LendsqrPay is a wallet and consumer loan service. Borrowers hold an NGN wallet, 
 > [Postman collection](docs/postman/lendsqrpay.postman_collection.json). The
 > [database design](#database-design) and [design decisions](#design-decisions) are below.
 
+**Live app:** https://dare-lendsqrpay.vercel.app, with the [accounts below](#quick-start). API:
+https://dare-lendsqrpay-api.up.railway.app. See [Deployment](#deployment).
+
 ![Auto-repay after collecting an instalment](docs/screenshots/auto-repay-collected.png)
 
 This repository holds the whole product:
@@ -270,6 +273,25 @@ The Auto-repay and notification endpoints answer `404 FEATURE_DISABLED` unless `
 Error codes added to existing endpoints: `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` on transfers, `409 ALREADY_COLLECTED` on
 repayments, `503 IDENTITY_CHECK_UNAVAILABLE` on signup and loans, and `401` on unsigned webhooks.
 
+## Deployment
+
+| Part | Where | Instances |
+| --- | --- | --- |
+| Dashboard (`web/`) | Vercel, Frankfurt | Serverless |
+| API | Railway, Amsterdam, behind its load balancer | 2 |
+| Worker | Railway, the same image started with `node dist/worker.js` | 2 |
+| MySQL 8.4, Redis 7, Karma mock | Railway, private network only | 1 each |
+
+- **Order of a deploy:** the API's pre-deploy step runs `node dist/db/migrate.js latest` once, then the two new instances must
+  pass `/health/ready` before they take traffic. Contract migrations are run by hand after the old version has drained.
+- **Database connections use TLS.** Production refuses to send the password without it, so `DB_SSL_CA` pins the server's
+  certificate authority.
+- **The business clock is real time.** `CLOCK_START` is not set, so Auto-repay collects at 08:00, 14:00 and 20:00 Lagos.
+- **Checked on the live system:** 1,000 instalments made due at once became exactly 1,000 attempts, 500 on each worker, in
+  2.5 seconds. Wallets fell by exactly what the repayments recorded. Twenty simultaneous transfers with one key moved the money
+  once. The sample data was reset afterwards.
+- **What a demo leaves out:** MySQL and Redis have one instance each, with no replica or tested backup.
+
 ## Configuration added
 
 | Variable | Default | Notes |
@@ -277,6 +299,7 @@ repayments, `503 IDENTITY_CHECK_UNAVAILABLE` on signup and loans, and `401` on u
 | `AUTO_REPAY_ENABLED` | off | Set to exactly `true`, for the API and the worker |
 | `JWT_SECRET` | none | Production refuses to start without it |
 | `PROVIDER_WEBHOOK_SECRET` | none | Production rejects funding calls without it. Elsewhere unsigned calls are accepted with a warning |
+| `DB_SSL_CA` | none | PEM of the database's certificate authority. Setting it turns TLS on, which production needs |
 | `ADJUTOR_TIMEOUT_MS` | 3000 | Limit for a Karma lookup, 4000 at most |
 | `LATE_FEE_DAILY_RATE`, `LATE_FEE_CAP_RATE` | 0.005, 0.2 | Give the rule a new name in `late-fee.rules.ts` when changing these |
 | `AUTO_REPAY_CONCURRENCY`, `AUTO_REPAY_POLL_INTERVAL_MS`, `AUTO_REPAY_LEASE_SECONDS` | 10, 1000, 20 | Per worker |

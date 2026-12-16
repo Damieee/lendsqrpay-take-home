@@ -6,7 +6,7 @@
   },
   "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "baseUrl", "value": "https://dare-lendsqrpay-api.up.railway.app" },
     { "key": "email", "value": "demo@lendsqrpay.test" },
     { "key": "password", "value": "Password123!" },
     { "key": "token", "value": "" },
