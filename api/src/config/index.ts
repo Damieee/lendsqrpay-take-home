@@ -31,6 +31,11 @@ const schema = z.object({
 
 const env = schema.parse(process.env);
 
+if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
+  // Falling back to a known secret would let anyone sign a token for any wallet.
+  throw new Error('JWT_SECRET must be set in production');
+}
+
 export const config = {
   env: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',

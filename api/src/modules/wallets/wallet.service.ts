@@ -1,4 +1,4 @@
-import { NotFoundError } from '../../lib/errors';
+import { ForbiddenError, NotFoundError } from '../../lib/errors';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { listLedgerEntries } from './ledger.repository';
 import { findWalletById, findWalletOwner } from './wallet.repository';
@@ -21,12 +21,15 @@ export async function getWalletSummary(user: AuthenticatedUser) {
 }
 
 export async function getWalletTransactions(user: AuthenticatedUser, query: TransactionsQuery) {
-  const walletId = query.walletId ?? user.walletId;
+  // `walletId` stays accepted because the deployed dashboard sends it, but it can only name your own wallet.
+  if (query.walletId !== undefined && query.walletId !== user.walletId) {
+    throw new ForbiddenError();
+  }
   const { rows, total } = await listLedgerEntries({
-    walletId,
+    walletId: user.walletId,
     page: query.page,
     limit: query.limit,
-    sort: query.sort.toUpperCase(),
+    sort: query.sort,
   });
 
   const items = [];
