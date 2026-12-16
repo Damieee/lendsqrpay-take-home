@@ -30,6 +30,9 @@ const schema = z.object({
   LATE_FEE_DAILY_RATE: z.coerce.number().nonnegative().default(0.005),
   LATE_FEE_CAP_RATE: z.coerce.number().nonnegative().default(0.2),
   LOAN_MAX_TENURE_MONTHS: z.coerce.number().int().positive().default(6),
+  AUTO_REPAY_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
+  AUTO_REPAY_CONCURRENCY: z.coerce.number().int().positive().default(10),
+  AUTO_REPAY_LEASE_SECONDS: z.coerce.number().int().positive().default(20),
   OVERDUE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
 });
 
@@ -82,6 +85,15 @@ export const config = {
   lateFees: {
     dailyRate: env.LATE_FEE_DAILY_RATE,
     capRate: env.LATE_FEE_CAP_RATE,
+  },
+  autoRepay: {
+    /** Off unless the variable is exactly "true". */
+    get enabled(): boolean {
+      return process.env.AUTO_REPAY_ENABLED === 'true';
+    },
+    pollIntervalMs: env.AUTO_REPAY_POLL_INTERVAL_MS,
+    concurrency: env.AUTO_REPAY_CONCURRENCY,
+    leaseSeconds: env.AUTO_REPAY_LEASE_SECONDS,
   },
   jobs: {
     overdueSweepIntervalMs: env.OVERDUE_SWEEP_INTERVAL_MS,

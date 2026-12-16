@@ -1,6 +1,7 @@
 const redisUrl = new URL(process.env.REDIS_URL ?? 'redis://127.0.0.1:6378');
 redisUrl.pathname = '/15';
 
+process.env.AUTO_REPAY_ENABLED = 'true';
 process.env.NODE_ENV = 'test';
 process.env.DB_NAME = process.env.TEST_DB_NAME ?? 'lendsqrpay_test';
 process.env.REDIS_URL = redisUrl.toString();

@@ -1,11 +1,13 @@
 import type { Knex } from 'knex';
+import { db, type Executor } from '../../db/knex';
 import { withTransaction } from '../../db/transaction';
 import { clock } from '../../lib/clock';
 import { isPastDue } from '../../lib/dates';
-import { BusinessRuleError, NotFoundError } from '../../lib/errors';
+import { BusinessRuleError, ConflictError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney, sumMoney } from '../../lib/money';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { rescheduleAfterPayment } from '../auto-repay/auto-repay.repository';
 import { accrueFees, loadFees, outstandingOn, type InstalmentPosition, type LoanPosition } from '../loans/loan.position';
 import { presentLoanDetail } from '../loans/loan.presenter';
 import type { Instalment, LoanRow } from '../loans/loan.types';
@@ -14,7 +16,7 @@ import type { RepaymentInput } from '../loans/loan.schemas';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import { lockWalletById, setWalletBalance, type WalletRow } from '../wallets/wallet.repository';
 
-export type RepaymentSource = 'manual' | 'auto_collect';
+export type RepaymentSource = 'manual' | 'auto_collect' | 'auto_repay';
 
 interface Settlement {
   loan: LoanRow;
@@ -29,6 +31,7 @@ interface Settlement {
 const NARRATION: Record<RepaymentSource, string> = {
   manual: 'Repayment',
   auto_collect: 'Auto-collection',
+  auto_repay: 'Auto-repay',
 };
 
 /** The one place a loan is paid from a wallet. Both rows must be locked by `trx`, wallet first. */
@@ -91,6 +94,9 @@ export async function settleLoan(
       closed_at: upcoming === null ? at : loan.closed_at,
     });
 
+  if (source !== 'auto_repay') {
+    await rescheduleAfterPayment(trx, loan.id, at);
+  }
   return { reference, instalments };
 }
 
@@ -104,7 +110,16 @@ function toStoredInstalment({
   return stored;
 }
 
+const countAutomatic = async (loanId: number, conn: Executor): Promise<number> => {
+  const [row] = await conn('repayments')
+    .where({ loan_id: loanId })
+    .whereNot({ source: 'manual' })
+    .count<{ n: number }[]>({ n: '*' });
+  return Number(row?.n);
+};
+
 export async function repayLoan(user: AuthenticatedUser, loanId: number, input: RepaymentInput) {
+  const automaticBefore = await countAutomatic(loanId, db);
   return withTransaction(async (trx) => {
     const target = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).first('wallet_id');
     if (!target) {
@@ -115,6 +130,14 @@ export async function repayLoan(user: AuthenticatedUser, loanId: number, input: 
     const loan = await trx<LoanRow>('loans').where({ id: loanId }).forUpdate().first();
     if (!wallet || !loan) {
       throw new NotFoundError('Loan');
+    }
+    // We waited for the locks while Auto-repay, or a salary credit, collected. The borrower asked for
+    // this payment before that happened; taking it as well would charge them twice.
+    if ((await countAutomatic(loanId, trx)) !== automaticBefore) {
+      throw new ConflictError(
+        'ALREADY_COLLECTED',
+        'An automatic repayment was collected while we processed this one, so we did not charge you again',
+      );
     }
     const now = clock.now();
     const position = await accrueFees(trx, loan, now);

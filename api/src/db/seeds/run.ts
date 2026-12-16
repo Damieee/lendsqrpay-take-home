@@ -7,6 +7,9 @@ import { buildDataset } from './dataset';
 const SEED_PASSWORD = 'Password123!';
 const BATCH_SIZE = 1_000;
 const TABLES = [
+  'notifications',
+  'auto_repay_attempts',
+  'auto_repay_settings',
   'late_fee_accruals',
   'repayment_allocations',
   'idempotency_keys',

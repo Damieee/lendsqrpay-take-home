@@ -1,11 +1,13 @@
 import { db } from '../db/knex';
 import { logger } from '../lib/logger';
+import { runDueAttempts } from '../modules/auto-repay/auto-repay.runner';
 import { accrueLateFees } from './accrue-late-fees';
 import { markOverdueLoans } from './mark-overdue-loans';
 
 const jobs: Record<string, () => Promise<unknown>> = {
   'mark-overdue': markOverdueLoans,
   'accrue-late-fees': accrueLateFees,
+  'auto-repay': () => runDueAttempts(),
 };
 
 async function main(): Promise<void> {
