@@ -7,6 +7,8 @@ import type { LoanDetail } from '@/lib/types';
 export function LoanOverview({ loan }: { loan: LoanDetail }) {
   const progress = loan.totalRepayable > 0 ? Math.min(100, (loan.amountPaid / loan.totalRepayable) * 100) : 0;
 
+  const unpaidFees = loan.lateFees - loan.lateFeesPaid;
+
   return (
     <section className="grid gap-6 rounded-2xl border p-6">
       <div className="flex items-center justify-between">
@@ -14,7 +16,11 @@ export function LoanOverview({ loan }: { loan: LoanDetail }) {
         <LoanStatusBadge status={loan.status} />
       </div>
       <div className="grid gap-6 sm:grid-cols-3">
-        <StatTile label="Outstanding" value={<Money amount={loan.outstanding} />} />
+        <StatTile
+          label="Outstanding"
+          value={<Money amount={loan.outstanding} />}
+          caption={unpaidFees > 0 ? <>includes <Money amount={unpaidFees} /> in late fees</> : undefined}
+        />
         <StatTile
           label="Repaid"
           value={<Money amount={loan.amountPaid} className="text-muted-foreground" />}

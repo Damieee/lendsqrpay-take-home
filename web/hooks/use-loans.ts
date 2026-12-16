@@ -34,7 +34,7 @@ export function useApplyForLoan() {
 
 /** Everything a movement of money on a loan can change. */
 export function refreshAfterRepayment(queryClient: QueryClient): void {
-  for (const queryKey of [['loan'], ['loans'], ['wallet'], ['transactions']]) {
+  for (const queryKey of [['loan'], ['loans'], ['auto-repay'], ['wallet'], ['transactions']]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }

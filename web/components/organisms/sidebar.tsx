@@ -4,6 +4,7 @@ import { ArrowLeftRight, HandCoins, Home, LogOut } from 'lucide-react';
 import { Avatar, AvatarFallback } from '@/components/atoms/avatar';
 import { Logo } from '@/components/atoms/logo';
 import { NavLink } from '@/components/molecules/nav-link';
+import { NotificationBell } from '@/components/organisms/notification-bell';
 import { useSession, useSignOut } from '@/hooks/use-session';
 import { initials } from '@/lib/format';
 
@@ -20,8 +21,9 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full flex-col gap-8 bg-sidebar px-4 py-6">
-      <div className="px-3">
+      <div className="flex items-center justify-between px-3">
         <Logo />
+        <NotificationBell />
       </div>
       <nav aria-label="Main" className="flex flex-col gap-1">
         {NAV_ITEMS.map((item) => (

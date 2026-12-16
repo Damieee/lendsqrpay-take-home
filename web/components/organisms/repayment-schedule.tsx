@@ -5,6 +5,8 @@ import { formatDate } from '@/lib/format';
 import type { Instalment } from '@/lib/types';
 
 export function RepaymentSchedule({ schedule }: { schedule: Instalment[] }) {
+  const hasFees = schedule.some((instalment) => instalment.lateFee > 0);
+
   return (
     <section className="rounded-2xl border">
       <h2 className="px-6 pt-5 pb-2 text-base font-semibold">Repayment schedule</h2>
@@ -15,6 +17,7 @@ export function RepaymentSchedule({ schedule }: { schedule: Instalment[] }) {
               <TableHead>#</TableHead>
               <TableHead>Due date</TableHead>
               <TableHead className="text-right">Amount</TableHead>
+              {hasFees ? <TableHead className="text-right">Late fee</TableHead> : null}
               <TableHead className="text-right">Paid</TableHead>
               <TableHead className="text-right">Status</TableHead>
             </TableRow>
@@ -27,8 +30,13 @@ export function RepaymentSchedule({ schedule }: { schedule: Instalment[] }) {
                 <TableCell className="text-right">
                   <Money amount={instalment.amount} />
                 </TableCell>
+                {hasFees ? (
+                  <TableCell className={instalment.lateFee > 0 ? 'text-right text-destructive' : 'text-right text-muted-foreground'}>
+                    {instalment.lateFee > 0 ? <Money amount={instalment.lateFee} /> : '—'}
+                  </TableCell>
+                ) : null}
                 <TableCell className="text-right text-muted-foreground">
-                  <Money amount={instalment.amountPaid} />
+                  <Money amount={instalment.amountPaid + instalment.lateFeePaid} />
                 </TableCell>
                 <TableCell className="text-right">
                   <span className="inline-flex justify-end">

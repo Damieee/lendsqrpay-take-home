@@ -14,6 +14,8 @@ const loan = (id: number, amountPaid = 0): LoanDetail =>
     interestRate: 0.05,
     totalRepayable: 22_000,
     amountPaid,
+    lateFees: 0,
+    lateFeesPaid: 0,
     outstanding: 22_000 - amountPaid,
     tenureMonths: 2,
     status: 'active',
@@ -21,8 +23,8 @@ const loan = (id: number, amountPaid = 0): LoanDetail =>
     disbursedAt: '2025-01-01T00:00:00Z',
     closedAt: null,
     schedule: [
-      { number: 1, dueDate: '2099-01-01', principal: 10_000, interest: 1_000, amount: 11_000, amountPaid: Math.min(amountPaid, 11_000), status: amountPaid >= 11_000 ? 'paid' : 'pending', paidAt: null, overdue: false },
-      { number: 2, dueDate: '2099-02-01', principal: 10_000, interest: 1_000, amount: 11_000, amountPaid: 0, status: 'pending', paidAt: null, overdue: false },
+      { number: 1, dueDate: '2099-01-01', principal: 10_000, interest: 1_000, amount: 11_000, amountPaid: Math.min(amountPaid, 11_000), status: amountPaid >= 11_000 ? 'paid' : 'pending', paidAt: null, overdue: false, lateFee: 0, lateFeePaid: 0, interestPaid: 0, principalPaid: 0 },
+      { number: 2, dueDate: '2099-02-01', principal: 10_000, interest: 1_000, amount: 11_000, amountPaid: 0, status: 'pending', paidAt: null, overdue: false, lateFee: 0, lateFeePaid: 0, interestPaid: 0, principalPaid: 0 },
     ],
   }) as LoanDetail;
 

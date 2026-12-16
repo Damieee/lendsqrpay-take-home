@@ -42,7 +42,10 @@ export interface LoanSummary {
   principal: number;
   totalRepayable: number;
   amountPaid: number;
+  /** Includes unpaid late fees. */
   outstanding: number;
+  lateFees: number;
+  lateFeesPaid: number;
   tenureMonths: number;
   status: LoanStatus;
   nextDueDate: string | null;
@@ -58,6 +61,10 @@ export interface Instalment {
   amountPaid: number;
   status: 'pending' | 'partially_paid' | 'paid';
   paidAt: string | null;
+  lateFee: number;
+  lateFeePaid: number;
+  interestPaid: number;
+  principalPaid: number;
   overdue: boolean;
 }
 
@@ -66,6 +73,40 @@ export interface LoanDetail extends LoanSummary {
   interest: number;
   closedAt: string | null;
   schedule: Instalment[];
+}
+
+export interface PlannedAttempt {
+  at: string;
+  amount: number;
+}
+
+export interface AutoRepay {
+  enabled: boolean;
+  nextAttempt: PlannedAttempt | null;
+  /** The first attempt there would be if it were switched on now. Null when it already is. */
+  ifEnabled: PlannedAttempt | null;
+  inProgress: boolean;
+}
+
+export type AttemptResult = 'collected' | 'partial' | 'nothing_collected' | 'failed';
+
+export interface AutoRepayAttempt {
+  id: number;
+  scheduledAt: string;
+  amountAttempted: number;
+  amountCollected: number;
+  result: AttemptResult;
+  reason: string | null;
+}
+
+export interface Notification {
+  id: number;
+  type: string;
+  title: string;
+  body: string;
+  loanId: number | null;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface TransferReceipt {

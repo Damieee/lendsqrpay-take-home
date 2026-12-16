@@ -8,12 +8,15 @@ import { Spinner } from '@/components/atoms/spinner';
 import { FormField } from '@/components/molecules/form-field';
 import { useRepayLoan } from '@/hooks/use-loans';
 import { formatNaira } from '@/lib/format';
-import type { LoanDetail } from '@/lib/types';
+import type { Instalment, LoanDetail } from '@/lib/types';
+
+const owed = (item: Instalment) =>
+  Math.round((item.amount - item.amountPaid + item.lateFee - item.lateFeePaid) * 100) / 100;
 
 export function RepayForm({ loan }: { loan: LoanDetail }) {
   const repay = useRepayLoan(loan.id);
-  const nextInstalment = loan.schedule.find((instalment) => instalment.status !== 'paid');
-  const suggested = nextInstalment ? nextInstalment.amount - nextInstalment.amountPaid : loan.outstanding;
+  const nextInstalment = loan.schedule.find((instalment) => owed(instalment) > 0);
+  const suggested = nextInstalment ? owed(nextInstalment) : loan.outstanding;
   // Until the borrower types something, the amount follows the loan as it changes.
   const [edited, setAmount] = useState<string>();
   const amount = edited ?? suggested.toFixed(2);
@@ -44,7 +47,7 @@ export function RepayForm({ loan }: { loan: LoanDetail }) {
     <form onSubmit={submit} noValidate className="grid gap-5 rounded-2xl border p-6">
       <div className="space-y-1">
         <h2 className="text-base font-semibold">Make a repayment</h2>
-        <p className="text-sm text-muted-foreground">Paid from your wallet balance.</p>
+        <p className="text-sm text-muted-foreground">Paid from your wallet balance.{loan.lateFees > loan.lateFeesPaid ? ' Late fees are settled first.' : ''}</p>
       </div>
       <FormField id="repay-amount" label="Amount" error={error}>
         <Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />

@@ -33,6 +33,19 @@ export function formatDateTime(value: string | Date): string {
   return dateTimeFormatter.format(new Date(value));
 }
 
+const longDateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Africa/Lagos',
+});
+
+export function formatLongDateTime(value: string | Date): string {
+  return longDateTimeFormatter.format(new Date(value));
+}
+
 export function initials(name: string): string {
   return name
     .split(' ')
