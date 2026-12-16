@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { db } from '../../db/knex';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
@@ -25,7 +26,12 @@ export interface TransferReceipt {
   createdAt: string;
 }
 
-export async function createTransfer(user: AuthenticatedUser, input: CreateTransferInput): Promise<TransferReceipt> {
+/** `onSettled` runs in the same transaction as the money movement, just before it commits. */
+export async function createTransfer(
+  user: AuthenticatedUser,
+  input: CreateTransferInput,
+  onSettled?: (trx: Knex.Transaction, receipt: TransferReceipt) => Promise<void>,
+): Promise<TransferReceipt> {
   const fee = calculateTransferFee(input.amount);
   const narration = input.narration || null;
 
@@ -103,7 +109,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       status: 'completed',
     });
 
-    return {
+    const receipt: TransferReceipt = {
       reference,
       amount: input.amount,
       fee,
@@ -113,5 +119,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       balanceAfter,
       createdAt: clock.now().toISOString(),
     };
+    await onSettled?.(trx, receipt);
+    return receipt;
   });
 }

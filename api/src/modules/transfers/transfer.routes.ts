@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { AppError, ValidationError } from '../../lib/errors';
+import { ValidationError } from '../../lib/errors';
 import { requireUser } from '../../middleware/authenticate';
 import { rateLimit } from '../../middleware/rate-limit';
 import { input, validate } from '../../middleware/validate';
-import { findStoredResponse, hashRequest, storeResponse } from '../idempotency/idempotency.repository';
+import { runIdempotent } from '../idempotency/idempotency.service';
 import { createTransferSchema, idempotencyKeySchema } from './transfer.schemas';
 import { createTransfer } from './transfer.service';
 
@@ -21,22 +21,15 @@ transferRouter.post(
     }
     const key = parsedKey.data;
     const body = input(req, 'body', createTransferSchema);
-    const requestHash = hashRequest(body);
 
-    const stored = await findStoredResponse(user.id, key);
-    if (stored) {
-      if (stored.requestHash !== requestHash) {
-        throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was used with a different request');
-      }
+    const result = await runIdempotent({ userId: user.id, key, payload: body, requestId: String(req.id) }, 201, async (save) => {
+      const receipt = await createTransfer(user, body, (trx, saved) => save(trx, { data: saved }));
+      return { data: receipt };
+    });
+
+    if (result.replayed) {
       res.setHeader('Idempotent-Replayed', 'true');
-      res.status(stored.status).json(stored.body);
-      return;
     }
-
-    const receipt = await createTransfer(user, body);
-    const responseBody = { data: receipt };
-    await storeResponse(user.id, key, { requestHash, status: 201, body: responseBody });
-
-    res.status(201).json(responseBody);
+    res.status(result.status).json(result.body);
   },
 );
