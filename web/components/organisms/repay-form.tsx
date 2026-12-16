@@ -14,7 +14,9 @@ export function RepayForm({ loan }: { loan: LoanDetail }) {
   const repay = useRepayLoan(loan.id);
   const nextInstalment = loan.schedule.find((instalment) => instalment.status !== 'paid');
   const suggested = nextInstalment ? nextInstalment.amount - nextInstalment.amountPaid : loan.outstanding;
-  const [amount, setAmount] = useState(suggested.toFixed(2));
+  // Until the borrower types something, the amount follows the loan as it changes.
+  const [edited, setAmount] = useState<string>();
+  const amount = edited ?? suggested.toFixed(2);
   const [error, setError] = useState<string>();
 
   const submit = (event: React.FormEvent) => {
@@ -30,7 +32,10 @@ export function RepayForm({ loan }: { loan: LoanDetail }) {
     }
     setError(undefined);
     repay.mutate(Math.round(value * 100) / 100, {
-      onSuccess: (result) => toast.success(`Repayment of ${formatNaira(result.amount)} received`),
+      onSuccess: (result) => {
+        setAmount(undefined);
+        toast.success(`Repayment of ${formatNaira(result.amount)} received`);
+      },
       onError: (mutationError) => toast.error(mutationError.message),
     });
   };
