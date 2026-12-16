@@ -36,7 +36,7 @@ export default function LoanDetailPage({ params }: { params: Promise<{ id: strin
           <LoanOverview loan={loan} />
           <div className="grid items-start gap-8 lg:grid-cols-[1fr_340px]">
             <RepaymentSchedule schedule={loan.schedule} />
-            {loan.status !== 'closed' ? <RepayForm key={loan.id} loan={loan} /> : null}
+            {loan.status !== 'closed' ? <RepayForm key={`${loan.id}:${loan.outstanding}`} loan={loan} /> : null}
           </div>
         </>
       )}

@@ -47,6 +47,8 @@ export function useSignIn(mode: 'login' | 'signup') {
   return useMutation({
     mutationFn: (values: LoginValues | SignupValues) => sessionRequest<SessionUser>('POST', { mode, ...values }),
     onSuccess: (user) => {
+      // Nothing cached for a previous account may be shown to this one.
+      queryClient.clear();
       queryClient.setQueryData(['session'], user);
       const next = new URLSearchParams(window.location.search).get('next');
       router.replace(next && next.startsWith('/') ? next : '/');
