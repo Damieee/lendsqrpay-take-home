@@ -25,7 +25,7 @@ const server = http.createServer((req, res) => {
 
 vi.mock('../../src/config', async (original) => {
   const module = await original<typeof import('../../src/config')>();
-  return { config: { ...module.config, adjutor: { baseUrl: 'http://127.0.0.1:4919/v2', apiKey: 'test' } } };
+  return { config: { ...module.config, adjutor: { ...module.config.adjutor, baseUrl: 'http://127.0.0.1:4919/v2', apiKey: 'test' } } };
 });
 
 const app = createApp();

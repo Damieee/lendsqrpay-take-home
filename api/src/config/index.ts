@@ -18,6 +18,8 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default('12h'),
   ADJUTOR_BASE_URL: z.string().url().default('https://adjutor.lendsqr.com/v2'),
   ADJUTOR_API_KEY: z.string().default(''),
+  // Signup must answer within 5 seconds, and still has a password to hash after this.
+  ADJUTOR_TIMEOUT_MS: z.coerce.number().int().positive().max(4000).default(3000),
   PROVIDER_WEBHOOK_SECRET: z.string().default(''),
   TRANSFER_FEE_RATE: z.coerce.number().nonnegative().default(0.005),
   TRANSFER_FEE_MIN: z.coerce.number().nonnegative().default(10),
@@ -59,6 +61,7 @@ export const config = {
   adjutor: {
     baseUrl: env.ADJUTOR_BASE_URL,
     apiKey: env.ADJUTOR_API_KEY,
+    timeoutMs: env.ADJUTOR_TIMEOUT_MS,
   },
   webhooks: {
     providerSecret: env.PROVIDER_WEBHOOK_SECRET,

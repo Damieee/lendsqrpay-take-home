@@ -51,3 +51,9 @@ export class TooManyRequestsError extends AppError {
     super(429, 'RATE_LIMITED', 'Too many requests', { retryAfterSeconds });
   }
 }
+
+export class IdentityCheckUnavailableError extends AppError {
+  constructor() {
+    super(503, 'IDENTITY_CHECK_UNAVAILABLE', 'We could not complete an identity check. Please try again in a few minutes');
+  }
+}
