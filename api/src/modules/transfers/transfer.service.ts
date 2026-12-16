@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
@@ -35,7 +35,7 @@ export async function createTransfer(
   const fee = calculateTransferFee(input.amount);
   const narration = input.narration || null;
 
-  return db.transaction(async (trx) => {
+  return withTransaction(async (trx) => {
     const recipient = await findWalletByAccountNumber(input.accountNumber, trx);
     const wallets = await lockWalletsById(recipient ? [user.walletId, recipient.id] : [user.walletId], trx);
 

@@ -1,4 +1,4 @@
-import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { isPastDue } from '../../lib/dates';
 import { logger } from '../../lib/logger';
 import { roundMoney } from '../../lib/money';
@@ -16,12 +16,15 @@ export type FundingOutcome = 'credited' | 'credited_and_collected' | 'duplicate'
 export async function processFundingEvent(payload: FundingWebhookPayload): Promise<FundingOutcome> {
   const { data } = payload;
 
-  return db.transaction(async (trx) => {
+  return withTransaction(async (trx) => {
     const wallet = await findWalletByAccountNumber(data.accountNumber, trx);
     if (!wallet) {
       logger.warn({ reference: data.reference }, 'funding event for unknown account');
       return 'unknown_account';
     }
+    // Lock the wallet before inserting the event. The insert's foreign key check would otherwise take a
+    // shared lock first, and two credits to one wallet would each wait for the other to let go of it.
+    await lockWalletById(wallet.id, trx);
 
     const inserted = await trx('funding_events')
       .insert({

@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { clock } from '../../lib/clock';
 import { toDateString } from '../../lib/dates';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
@@ -61,9 +61,15 @@ export async function settleLoan(
 }
 
 export async function repayLoan(user: AuthenticatedUser, loanId: number, input: RepaymentInput) {
-  return db.transaction(async (trx) => {
-    const loan = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).forUpdate().first();
-    if (!loan) {
+  return withTransaction(async (trx) => {
+    const target = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).first('wallet_id');
+    if (!target) {
+      throw new NotFoundError('Loan');
+    }
+    // Wallet before loan, the same order as the funding webhook (see withTransaction).
+    const wallet = await lockWalletById(target.wallet_id, trx);
+    const loan = await trx<LoanRow>('loans').where({ id: loanId }).forUpdate().first();
+    if (!wallet || !loan) {
       throw new NotFoundError('Loan');
     }
     if (loan.status === 'closed') {
@@ -75,10 +81,6 @@ export async function repayLoan(user: AuthenticatedUser, loanId: number, input: 
       throw new BusinessRuleError('OVERPAYMENT', `You only owe NGN ${outstanding.toFixed(2)} on this loan`);
     }
 
-    const wallet = await lockWalletById(loan.wallet_id, trx);
-    if (!wallet) {
-      throw new NotFoundError('Wallet');
-    }
     if (wallet.balance < input.amount) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your wallet balance is too low for this repayment');
     }

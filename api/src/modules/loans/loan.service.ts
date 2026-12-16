@@ -1,5 +1,6 @@
 import { config } from '../../config';
 import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { checkKarma } from '../../integrations/adjutor/karma.client';
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
@@ -32,7 +33,7 @@ export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanI
     throw new ForbiddenError('We are unable to offer you a loan at this time');
   }
 
-  const loanId = await db.transaction(async (trx) => {
+  const loanId = await withTransaction(async (trx) => {
     // The wallet row is the borrower's mutex. It must be locked before the check: the read below then
     // sees any loan a simultaneous application has just committed.
     const wallet = await lockWalletById(user.walletId, trx);
