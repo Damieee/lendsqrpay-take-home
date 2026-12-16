@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
+    "load:auto-repay": "tsx scripts/load-auto-repay.ts",
     "job": "tsx src/jobs/run.ts",
     "job:prod": "node dist/jobs/run.js"
   },
