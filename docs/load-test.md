@@ -3,6 +3,7 @@
 Script: [`api/scripts/load-auto-repay.ts`](../api/scripts/load-auto-repay.ts). It creates its own database, seeds
 20,000 borrowers with an instalment due today (70% can pay in full, 20% in part, 10% have an empty wallet), starts real
 worker processes at 07:59:54 Lagos through `CLOCK_START`, waits for the run to end, then audits the money.
+The database user must be allowed to create and drop the `lendsqrpay_load` database.
 
 ```bash
 cd api

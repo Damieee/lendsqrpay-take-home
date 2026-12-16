@@ -2,6 +2,13 @@
 
 LendsqrPay is a wallet and consumer loan service. Borrowers hold an NGN wallet, send money to other LendsqrPay accounts, take short loans that are paid straight into the wallet, and repay them from the wallet balance.
 
+> **Take-home submission.** What was wrong and how it was fixed: [FIXES.md](FIXES.md). Late fees and Auto-repay:
+> [DESIGN.md](DESIGN.md). Load test: [docs/load-test.md](docs/load-test.md). Requests to try:
+> [Postman collection](docs/postman/lendsqrpay.postman_collection.json). The
+> [database design](#database-design) and [design decisions](#design-decisions) are below.
+
+![Auto-repay after collecting an instalment](docs/screenshots/auto-repay-collected.png)
+
 This repository holds the whole product:
 
 | Path | What it is |
@@ -29,6 +36,19 @@ Then open http://localhost:3000 and sign in.
 
 Every seeded user has the same password. Re-running `make seed` resets the data.
 
+### Trying Auto-repay
+
+It is off by default. With Docker, start it with `AUTO_REPAY_ENABLED=true make up`.
+
+To see an attempt without waiting for the due date, run the API and the worker without Docker and start both shortly before
+08:00 Lagos on a due date:
+
+```bash
+export AUTO_REPAY_ENABLED=true CLOCK_START=2026-12-28T07:59:00+01:00   # use a due date from your own seed
+```
+
+Sign in, open the active loan, turn Auto-repay on and leave the page open. It updates by itself at 08:00.
+
 ### Without Docker
 
 ```bash
@@ -54,6 +74,16 @@ npm run dev                   # http://localhost:3000
 make test
 ```
 
+| Where | What it covers |
+| --- | --- |
+| `api/tests/integration/lp-1xx-*.test.ts` | One file per ticket |
+| `api/tests/integration/late-fees.test.ts` | Accrual twice in one day, backfill, allocation, repayments through the previous version |
+| `api/tests/integration/auto-repay.test.ts` | Contract, two workers racing, crash between debit and allocation, manual repayment during an attempt, midnight in Lagos |
+| `api/tests/integration/migrations.test.ts` | The whole rollout on data shaped like production. Skipped if the database user may not create databases |
+| `web/tests` | Auto-repay toggle and timeline, transfer form, loan cache |
+
+`npm run load:auto-repay` in `api/` runs the load test. Add `-- --kill` to crash a worker on the way.
+
 or, from each package, `npm test`. API tests run against a real MySQL database named `lendsqrpay_test`, which the test setup migrates automatically. The web package uses Vitest with Testing Library.
 
 ## Sample data
@@ -74,7 +104,7 @@ Production holds roughly 50 million ledger rows, so local timings are much small
 api/src
 ├── app.ts                  Express app: middleware, routers, error handling
 ├── server.ts               HTTP entry point with graceful shutdown
-├── worker.ts               Background worker (overdue sweep)
+├── worker.ts               Background worker: overdue sweep, late fees, Auto-repay
 ├── config/                 Environment parsing with zod
 ├── db/                     Knex and Redis clients, migrations, seed
 ├── integrations/adjutor/   Karma blacklist client
@@ -87,12 +117,94 @@ api/src
     ├── transfers/          Wallet to wallet transfers and fees
     ├── idempotency/        Stored responses for retried requests
     ├── loans/              Applications, schedules, loan views
-    ├── repayments/         Manual repayments
+    ├── repayments/         Manual repayments, and the one function that pays a loan from a wallet
+    ├── late-fees/          The late fee rule
+    ├── auto-repay/         Slots, claiming and collecting attempts, API
+    ├── notifications/      In-app notifications, and the interface for email and SMS
     ├── webhooks/           Funding notifications from the collections provider
     └── health/             Liveness and readiness
 ```
 
-Money is stored as `DECIMAL(18,2)` naira. `ledger_entries` is the record of every movement of money; each wallet's balance should always equal the sum of its ledger entries. A loan's repayment schedule lives in the `loans.schedule` JSON column.
+Money is stored as `DECIMAL(18,2)` naira. `ledger_entries` is the record of every movement of money; each wallet's balance should always equal the sum of its ledger entries. A loan's repayment schedule lives in the `loans.schedule` JSON column, which records principal and interest. Late fees live in their own tables.
+
+### Database design
+
+```mermaid
+erDiagram
+  users ||--|| wallets : owns
+  users ||--o{ loans : takes
+  users ||--o{ notifications : receives
+  users ||--o{ idempotency_keys : sends
+  wallets ||--o{ ledger_entries : "balance is the sum of"
+  wallets ||--o{ transfers : "sends or receives"
+  wallets ||--o{ funding_events : "funded by"
+  loans ||--o{ repayments : "paid by"
+  loans ||--o{ late_fee_accruals : "charged per instalment per day"
+  repayments ||--|{ repayment_allocations : "split into"
+  loans ||--o| auto_repay_settings : has
+  auto_repay_settings ||--o{ auto_repay_attempts : runs
+  auto_repay_attempts ||--o| notifications : reports
+
+  loans {
+    bigint id PK
+    json schedule "principal and interest per instalment"
+    decimal amount_paid "excludes late fees"
+    date next_due_date
+    bigint open_loan_user_id UK "contract step, one open loan"
+  }
+  idempotency_keys {
+    bigint user_id UK
+    string claim_key UK "NULL on rows from the old version"
+    enum state "processing or completed"
+    string claim_token "stops a request that lost its claim"
+  }
+  late_fee_accruals {
+    bigint loan_id UK
+    int instalment_number UK
+    date fee_date UK "Lagos day"
+    decimal unpaid_principal
+    decimal daily_rate
+    decimal cap
+    decimal amount
+    string rule
+  }
+  repayment_allocations {
+    bigint repayment_id UK
+    int instalment_number UK
+    decimal late_fee
+    decimal interest
+    decimal principal
+  }
+  auto_repay_settings {
+    bigint loan_id PK
+    bool enabled
+    timestamp next_attempt_at "NULL while an attempt runs"
+  }
+  auto_repay_attempts {
+    bigint loan_id UK
+    timestamp scheduled_at UK "the slot"
+    enum state "running or finished"
+    timestamp lease_expires_at
+    enum result
+  }
+```
+
+### Design decisions
+
+- **The database prevents the worst mistakes, not only the code.** A fee day, an Auto-repay slot, an Idempotency-Key and an
+  open loan are each protected by a unique index.
+- **One lock order** for everything that moves money: wallets by id, loan, Auto-repay settings, attempt. It is written down in
+  `api/src/db/transaction.ts`, where every such transaction starts.
+- **One function pays a loan** (`settleLoan`). Manual repayments, collection on funding and Auto-repay all use it, so fees,
+  allocation and the ledger cannot differ between them.
+- **What a borrower sees is worked out as of now.** A new day's late fee shows from 00:00 Lagos even if the job has not run,
+  and is the same amount the job then stores.
+- **When a check cannot be made, the answer is no.** Karma unreachable means no signup and no loan. No webhook secret in
+  production means no funding calls.
+- **Leases use the database clock**, the one exception to the time rule below. They measure whether a process is alive, and
+  the business clock jumps back when a process restarts with `CLOCK_START`.
+- **Collection on funding is unchanged.** Overdue amounts are still collected when a wallet is funded, whether or not
+  Auto-repay is on.
 
 ### Web
 
@@ -126,9 +238,9 @@ These are rules the rest of the business relies on. Changes must keep them true.
 
 **Funding webhook.** The collections provider signs every call with `X-Provider-Signature: sha512=<hex>`, an HMAC-SHA512 of the raw request body keyed with `PROVIDER_WEBHOOK_SECRET`. It retries any non-2xx response for up to 24 hours.
 
-**Migrations.** Migrations run against live production data during deploys, while the previous version of the API is still serving traffic. Migrations that may only run once the previous version is fully drained go in files whose name contains `_contract_`; the pipeline runs those in a separate, later step.
+**Migrations.** Migrations run against live production data during deploys, while the previous version of the API is still serving traffic. Migrations that may only run once the previous version is fully drained go in files whose name contains `_contract_`; the pipeline runs those in a separate, later step. `npm run migrate` leaves them out and says which ones it held back; `npm run migrate:contract` runs them.
 
-**Jobs.** `npm run job -- <name>` runs a background job once, for example `npm run job -- mark-overdue`. The worker runs the same jobs on a schedule.
+**Jobs.** `npm run job -- <name>` runs a background job once, for example `npm run job -- mark-overdue`, `accrue-late-fees` or `auto-repay`. The worker runs the same jobs on a schedule.
 
 ## API reference
 
@@ -145,8 +257,29 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |
 | `GET` | `/loans/:id` | Loan with its repayment schedule |
 | `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet |
-| `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded |
+| `GET` | `/loans/:id/auto-repay` | Current setting, next attempt, what the first attempt would be, and whether one is running |
+| `PUT` | `/loans/:id/auto-repay` | `{ enabled }`; returns `enabled` and `nextAttempt`, which is `{ at, amount }` or null |
+| `GET` | `/loans/:id/auto-repay/attempts` | Finished attempts, newest first |
+| `GET` | `/notifications` | In-app notifications, newest first |
+| `POST` | `/notifications/read` | Marks all as read |
+| `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded; must be signed |
 | `GET` | `/health/live`, `/health/ready` | Probes |
+
+The Auto-repay and notification endpoints answer `404 FEATURE_DISABLED` unless `AUTO_REPAY_ENABLED=true`.
+
+Error codes added to existing endpoints: `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` on transfers, `409 ALREADY_COLLECTED` on
+repayments, `503 IDENTITY_CHECK_UNAVAILABLE` on signup and loans, and `401` on unsigned webhooks.
+
+## Configuration added
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `AUTO_REPAY_ENABLED` | off | Set to exactly `true`, for the API and the worker |
+| `JWT_SECRET` | none | Production refuses to start without it |
+| `PROVIDER_WEBHOOK_SECRET` | none | Production rejects funding calls without it. Elsewhere unsigned calls are accepted with a warning |
+| `ADJUTOR_TIMEOUT_MS` | 3000 | Limit for a Karma lookup, 4000 at most |
+| `LATE_FEE_DAILY_RATE`, `LATE_FEE_CAP_RATE` | 0.005, 0.2 | Give the rule a new name in `late-fee.rules.ts` when changing these |
+| `AUTO_REPAY_CONCURRENCY`, `AUTO_REPAY_POLL_INTERVAL_MS`, `AUTO_REPAY_LEASE_SECONDS` | 10, 1000, 20 | Per worker |
 
 ## Local services
 

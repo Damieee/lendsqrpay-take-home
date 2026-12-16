@@ -1,0 +1,103 @@
+{
+  "info": {
+    "name": "LendsqrPay",
+    "description": "Run Auth / Log in first: it saves the token. Then Loans / List loans saves the id of the open loan. Auto-repay requests need AUTO_REPAY_ENABLED=true on the API.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }] },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "email", "value": "demo@lendsqrpay.test" },
+    { "key": "password", "value": "Password123!" },
+    { "key": "token", "value": "" },
+    { "key": "loanId", "value": "" },
+    { "key": "idempotencyKey", "value": "" },
+    { "key": "lastReference", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Log in",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('signed in', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('token', pm.response.json().data.token);"] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/auth/login", "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}" } }
+        },
+        {
+          "name": "Sign up, blacklisted (403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('refused', () => pm.response.to.have.status(403));"] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/auth/signup", "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Person\",\n  \"email\": \"fraud@example.ng\",\n  \"phone\": \"08099999999\",\n  \"password\": \"SuperSecret1\"\n}" } }
+        }
+      ]
+    },
+    {
+      "name": "Wallet",
+      "item": [
+        { "name": "Balance", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/wallet" } },
+        { "name": "Transactions", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/wallet/transactions?page=1&limit=20" } },
+        {
+          "name": "LP-106: another wallet (403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('refused', () => pm.response.to.have.status(403));"] } }],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/wallet/transactions?walletId=2" }
+        },
+        {
+          "name": "Transfer with a new key",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('sent', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('lastReference', pm.response.json().data.reference);"] } }
+          ],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }], "url": "{{baseUrl}}/wallet/transfers", "body": { "mode": "raw", "raw": "{\n  \"accountNumber\": \"9000000002\",\n  \"amount\": 500,\n  \"narration\": \"Lunch\"\n}" } }
+        },
+        {
+          "name": "LP-102: same key again, same answer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('replayed, not repeated', () => {", "  pm.response.to.have.status(201);", "  pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.eql('true');", "  pm.expect(pm.response.json().data.reference).to.eql(pm.collectionVariables.get('lastReference'));", "});"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }], "url": "{{baseUrl}}/wallet/transfers", "body": { "mode": "raw", "raw": "{\n  \"accountNumber\": \"9000000002\",\n  \"amount\": 500,\n  \"narration\": \"Lunch\"\n}" } }
+        },
+        {
+          "name": "LP-102: same key, different body (422)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('refused', () => pm.response.to.have.status(422));"] } }],
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }], "url": "{{baseUrl}}/wallet/transfers", "body": { "mode": "raw", "raw": "{\n  \"accountNumber\": \"9000000002\",\n  \"amount\": 501\n}" } }
+        }
+      ]
+    },
+    {
+      "name": "Loans",
+      "item": [
+        {
+          "name": "List loans",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["const open = pm.response.json().data.find((loan) => loan.status !== 'closed');", "if (open) pm.collectionVariables.set('loanId', open.id);"] } }],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/loans" }
+        },
+        {
+          "name": "Loan with schedule and late fees",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('instalments add up to the loan', () => {", "  const loan = pm.response.json().data;", "  const sum = loan.schedule.reduce((total, item) => total + Math.round(item.amount * 100), 0);", "  pm.expect(sum).to.eql(Math.round(loan.totalRepayable * 100));", "});"] } }],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/loans/{{loanId}}" }
+        },
+        { "name": "Apply for a loan", "request": { "description": "409 ACTIVE_LOAN_EXISTS if the borrower already has an open loan.", "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/loans", "body": { "mode": "raw", "raw": "{\n  \"principal\": 50000,\n  \"tenureMonths\": 3\n}" } } },
+        { "name": "Repay", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/loans/{{loanId}}/repayments", "body": { "mode": "raw", "raw": "{\n  \"amount\": 1000\n}" } } }
+      ]
+    },
+    {
+      "name": "Auto-repay",
+      "item": [
+        { "name": "Current setting", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/loans/{{loanId}}/auto-repay" } },
+        {
+          "name": "Turn on",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('has a next attempt', () => pm.expect(pm.response.json().data.nextAttempt).to.have.keys('at', 'amount'));"] } }],
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/loans/{{loanId}}/auto-repay", "body": { "mode": "raw", "raw": "{\n  \"enabled\": true\n}" } }
+        },
+        { "name": "Attempts", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/loans/{{loanId}}/auto-repay/attempts" } },
+        {
+          "name": "Turn off",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('nothing planned', () => pm.expect(pm.response.json().data.nextAttempt).to.eql(null));"] } }],
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/loans/{{loanId}}/auto-repay", "body": { "mode": "raw", "raw": "{\n  \"enabled\": false\n}" } }
+        },
+        { "name": "Notifications", "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/notifications" } }
+      ]
+    },
+    {
+      "name": "Health",
+      "item": [{ "name": "Ready", "request": { "auth": { "type": "noauth" }, "method": "GET", "header": [], "url": "{{baseUrl}}/health/ready" } }]
+    }
+  ]
+}
