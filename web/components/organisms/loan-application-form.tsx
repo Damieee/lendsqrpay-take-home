@@ -91,7 +91,7 @@ export function LoanApplicationForm() {
           </dd>
         </div>
       </dl>
-      <Button type="submit" size="lg" variant="brand">
+      <Button type="submit" size="lg" variant="brand" disabled={apply.isPending}>
         {apply.isPending ? <Spinner /> : null}
         Apply now
       </Button>

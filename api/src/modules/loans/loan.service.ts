@@ -33,17 +33,19 @@ export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanI
   }
 
   const loanId = await db.transaction(async (trx) => {
+    // The wallet row is the borrower's mutex. It must be locked before the check: the read below then
+    // sees any loan a simultaneous application has just committed.
+    const wallet = await lockWalletById(user.walletId, trx);
+    if (!wallet || wallet.status !== 'active') {
+      throw new BusinessRuleError('WALLET_UNAVAILABLE', 'Your wallet cannot receive a disbursement right now');
+    }
+
     const openLoan = await trx<LoanRow>('loans')
       .where('user_id', user.id)
       .whereIn('status', ['active', 'overdue'])
       .first('id');
     if (openLoan) {
       throw new ConflictError('ACTIVE_LOAN_EXISTS', 'You already have a loan that is not fully repaid');
-    }
-
-    const wallet = await lockWalletById(user.walletId, trx);
-    if (!wallet || wallet.status !== 'active') {
-      throw new BusinessRuleError('WALLET_UNAVAILABLE', 'Your wallet cannot receive a disbursement right now');
     }
 
     const disbursedAt = clock.now();

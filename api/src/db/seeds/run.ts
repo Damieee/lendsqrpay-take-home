@@ -46,10 +46,24 @@ async function main(): Promise<void> {
       'wallets',
       dataset.wallets.map((wallet) => ({ ...wallet, updated_at: wallet.created_at })),
     );
+    // After the LP-108 contract migration, the seeded duplicates must carry the exception flag.
+    const enforced = await trx.schema.hasColumn('loans', 'open_loan_exception');
+    const withOpenLoan = new Set<number>();
     await insertInBatches(
       trx,
       'loans',
-      dataset.loans.map((loan) => ({ ...loan, updated_at: loan.closed_at ?? loan.created_at })),
+      dataset.loans.map((loan) => {
+        const open = loan.status !== 'closed';
+        const exception = open && withOpenLoan.has(loan.user_id);
+        if (open) {
+          withOpenLoan.add(loan.user_id);
+        }
+        return {
+          ...loan,
+          updated_at: loan.closed_at ?? loan.created_at,
+          ...(enforced ? { open_loan_exception: exception } : {}),
+        };
+      }),
     );
     await insertInBatches(trx, 'repayments', dataset.repayments);
     await insertInBatches(trx, 'transfers', dataset.transfers);
