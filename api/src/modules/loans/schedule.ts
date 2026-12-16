@@ -1,5 +1,5 @@
 import { addMonths, toDateString } from '../../lib/dates';
-import { fromKobo, roundMoney, toKobo } from '../../lib/money';
+import { applyRate, fromKobo, roundMoney, sumMoney, toKobo } from '../../lib/money';
 import type { Instalment } from './loan.types';
 
 export interface LoanTermsInput {
@@ -18,7 +18,7 @@ export interface LoanTerms {
 }
 
 export function buildLoanTerms({ principal, tenureMonths, monthlyInterestRate, startDate }: LoanTermsInput): LoanTerms {
-  const interest = roundMoney(principal * monthlyInterestRate * tenureMonths);
+  const interest = applyRate(principal, monthlyInterestRate, tenureMonths);
   const totalRepayable = roundMoney(principal + interest);
 
   return {
@@ -41,20 +41,51 @@ export function buildRepaymentSchedule({
   tenureMonths: number;
   startDate: Date;
 }): Instalment[] {
-  const totalKobo = toKobo(principal) + toKobo(interest);
-  const instalmentKobo = Math.round(totalKobo / tenureMonths);
-  const principalKobo = Math.round(toKobo(principal) / tenureMonths);
+  const principalTotal = toKobo(principal);
+  const total = principalTotal + toKobo(interest);
+  const amountKobo = Math.round(total / tenureMonths);
+  const principalKobo = Math.round(principalTotal / tenureMonths);
 
-  return Array.from({ length: tenureMonths }, (_, index) => ({
-    number: index + 1,
-    dueDate: toDateString(addMonths(startDate, index + 1)),
-    principal: fromKobo(principalKobo),
-    interest: fromKobo(instalmentKobo - principalKobo),
-    amount: fromKobo(instalmentKobo),
-    amountPaid: 0,
-    status: 'pending' as const,
-    paidAt: null,
-  }));
+  return Array.from({ length: tenureMonths }, (_, index) => {
+    // Every instalment is rounded half up; the last one takes what is left, so the sums are exact.
+    const isLast = index === tenureMonths - 1;
+    const due = isLast ? total - amountKobo * index : amountKobo;
+    const principalDue = isLast ? principalTotal - principalKobo * index : principalKobo;
+    return {
+      number: index + 1,
+      dueDate: toDateString(addMonths(startDate, index + 1)),
+      principal: fromKobo(principalDue),
+      interest: fromKobo(due - principalDue),
+      amount: fromKobo(due),
+      amountPaid: 0,
+      status: 'pending' as const,
+      paidAt: null,
+    };
+  });
+}
+
+/**
+ * Loans written before LP-103 was fixed have instalments that miss the loan's total by a kobo or two.
+ * Puts the difference on the last instalment, the same rule new schedules follow. A no-op otherwise.
+ */
+export function alignSchedule(schedule: Instalment[], loan: { principal: number; interest: number; closed: boolean }): Instalment[] {
+  const last = schedule.at(-1);
+  if (!last) {
+    return schedule;
+  }
+  const principalGap = roundMoney(loan.principal - sumMoney(schedule.map((item) => item.principal)));
+  const interestGap = roundMoney(loan.interest - sumMoney(schedule.map((item) => item.interest)));
+  if (principalGap === 0 && interestGap === 0) {
+    return schedule;
+  }
+
+  const principal = roundMoney(last.principal + principalGap);
+  const interest = roundMoney(last.interest + interestGap);
+  const amount = roundMoney(principal + interest);
+  // A closed loan was repaid in full, so its last payment did cover the difference.
+  const amountPaid = loan.closed ? amount : Math.min(last.amountPaid, amount);
+  const status = amountPaid >= amount ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'pending';
+  return [...schedule.slice(0, -1), { ...last, principal, interest, amount, amountPaid, status }];
 }
 
 export function outstandingOnSchedule(schedule: Instalment[]): number {

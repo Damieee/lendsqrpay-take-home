@@ -67,7 +67,7 @@ export async function processFundingEvent(payload: FundingWebhookPayload): Promi
 
     const funded = await lockWalletById(wallet.id, trx);
     const arrears = roundMoney(
-      parseSchedule(overdueLoan.schedule)
+      parseSchedule(overdueLoan)
         .filter((instalment) => instalment.status !== 'paid' && isPastDue(instalment.dueDate))
         .reduce((total, instalment) => total + (instalment.amount - instalment.amountPaid), 0),
     );

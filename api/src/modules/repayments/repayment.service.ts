@@ -23,7 +23,7 @@ export async function settleLoan(
   source: RepaymentSource,
 ): Promise<string> {
   const paidAt = clock.now();
-  const { schedule } = allocateRepayment(parseSchedule(loan.schedule), amount, paidAt);
+  const { schedule } = allocateRepayment(parseSchedule(loan), amount, paidAt);
   const amountPaid = roundMoney(loan.amount_paid + amount);
   const fullyRepaid = amountPaid >= loan.total_repayable;
   const upcoming = nextDueDate(schedule);
