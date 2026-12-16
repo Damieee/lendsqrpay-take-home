@@ -1,4 +1,4 @@
-import { addMonths, toDateString } from '../../lib/dates';
+import { addMonths, businessDate, parseDateString, toDateString } from '../../lib/dates';
 import { applyRate, fromKobo, roundMoney, sumMoney, toKobo } from '../../lib/money';
 import type { Instalment } from './loan.types';
 
@@ -41,6 +41,8 @@ export function buildRepaymentSchedule({
   tenureMonths: number;
   startDate: Date;
 }): Instalment[] {
+  // A loan paid out at 00:30 in Lagos starts that day, although it is still the day before in UTC.
+  const firstDay = parseDateString(businessDate(startDate));
   const principalTotal = toKobo(principal);
   const total = principalTotal + toKobo(interest);
   const amountKobo = Math.round(total / tenureMonths);
@@ -53,7 +55,7 @@ export function buildRepaymentSchedule({
     const principalDue = isLast ? principalTotal - principalKobo * index : principalKobo;
     return {
       number: index + 1,
-      dueDate: toDateString(addMonths(startDate, index + 1)),
+      dueDate: toDateString(addMonths(firstDay, index + 1)),
       principal: fromKobo(principalDue),
       interest: fromKobo(due - principalDue),
       amount: fromKobo(due),

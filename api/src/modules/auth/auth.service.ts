@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { db } from '../../db/knex';
 import { checkKarma } from '../../integrations/adjutor/karma.client';
+import { clock } from '../../lib/clock';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '../../lib/errors';
 import { generateAccountNumber } from '../../lib/ids';
 import { logger } from '../../lib/logger';
@@ -33,15 +34,17 @@ export async function signup(input: SignupInput): Promise<SessionPayload> {
   const passwordHash = await bcrypt.hash(input.password, PASSWORD_COST);
 
   const created = await db.transaction(async (trx) => {
+    const createdAt = clock.now();
     const [userId] = await trx('users').insert({
       first_name: input.firstName,
       last_name: input.lastName,
       email: input.email,
       phone: input.phone,
       password_hash: passwordHash,
+      created_at: createdAt,
     });
     const accountNumber = generateAccountNumber();
-    const [walletId] = await trx('wallets').insert({ user_id: userId, account_number: accountNumber });
+    const [walletId] = await trx('wallets').insert({ user_id: userId, account_number: accountNumber, created_at: createdAt });
     return { userId: Number(userId), walletId: Number(walletId), accountNumber };
   });
 

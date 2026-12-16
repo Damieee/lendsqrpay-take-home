@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction';
+import { clock } from '../../lib/clock';
 import { isPastDue } from '../../lib/dates';
 import { logger } from '../../lib/logger';
 import { roundMoney } from '../../lib/money';
@@ -33,6 +34,7 @@ export async function processFundingEvent(payload: FundingWebhookPayload): Promi
         wallet_id: wallet.id,
         amount: data.amount,
         payload: JSON.stringify(payload),
+        received_at: clock.now(),
       })
       .onConflict(['provider', 'provider_reference'])
       .ignore();
