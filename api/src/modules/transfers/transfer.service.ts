@@ -7,7 +7,7 @@ import { insertLedgerEntries } from '../wallets/ledger.repository';
 import {
   creditWallet,
   findWalletByAccountNumber,
-  lockWalletById,
+  lockWalletsById,
   setWalletBalance,
 } from '../wallets/wallet.repository';
 import { calculateTransferFee } from './fees';
@@ -30,7 +30,10 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
   const narration = input.narration || null;
 
   return db.transaction(async (trx) => {
-    const sender = await lockWalletById(user.walletId, trx);
+    const recipient = await findWalletByAccountNumber(input.accountNumber, trx);
+    const wallets = await lockWalletsById(recipient ? [user.walletId, recipient.id] : [user.walletId], trx);
+
+    const sender = wallets.get(user.walletId);
     if (!sender) {
       throw new NotFoundError('Wallet');
     }
@@ -38,7 +41,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       throw new BusinessRuleError('WALLET_FROZEN', 'Your wallet is not active');
     }
 
-    const receiver = await findWalletByAccountNumber(input.accountNumber, trx);
+    const receiver = recipient && wallets.get(recipient.id);
     if (!receiver || receiver.status !== 'active') {
       throw new NotFoundError('Recipient account');
     }
@@ -46,15 +49,15 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       throw new BusinessRuleError('SELF_TRANSFER', 'You cannot transfer to your own wallet');
     }
 
-    const totalDebit = input.amount + fee;
+    const totalDebit = roundMoney(input.amount + fee);
     if (sender.balance < totalDebit) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your balance is too low for this transfer');
     }
 
     const reference = generateReference('TRF');
-    const balanceAfter = sender.balance - totalDebit;
+    const balanceAfter = roundMoney(sender.balance - totalDebit);
 
-    await creditWallet(receiver.id, input.amount);
+    await creditWallet(receiver.id, input.amount, trx);
     await setWalletBalance(sender.id, balanceAfter, trx);
 
     await insertLedgerEntries(
@@ -62,7 +65,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(input.amount),
+          amount: input.amount,
           category: 'transfer_out',
           reference,
           counterparty_wallet_id: receiver.id,
@@ -71,7 +74,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(fee),
+          amount: fee,
           category: 'transfer_fee',
           reference,
           counterparty_wallet_id: null,
@@ -80,7 +83,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: receiver.id,
           direction: 'credit',
-          amount: roundMoney(input.amount),
+          amount: input.amount,
           category: 'transfer_in',
           reference,
           counterparty_wallet_id: sender.id,
@@ -95,7 +98,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       sender_wallet_id: sender.id,
       receiver_wallet_id: receiver.id,
       amount: input.amount,
-      fee: roundMoney(fee),
+      fee,
       narration,
       status: 'completed',
     });
@@ -103,11 +106,11 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
     return {
       reference,
       amount: input.amount,
-      fee: roundMoney(fee),
-      totalDebited: roundMoney(totalDebit),
+      fee,
+      totalDebited: totalDebit,
       recipient: { accountNumber: receiver.account_number },
       narration,
-      balanceAfter: roundMoney(balanceAfter),
+      balanceAfter,
       createdAt: clock.now().toISOString(),
     };
   });
