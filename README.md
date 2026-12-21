@@ -299,6 +299,7 @@ repayments, `503 IDENTITY_CHECK_UNAVAILABLE` on signup and loans, and `401` on u
 | `AUTO_REPAY_ENABLED` | off | Set to exactly `true`, for the API and the worker |
 | `JWT_SECRET` | none | Production refuses to start without it |
 | `PROVIDER_WEBHOOK_SECRET` | none | Production rejects funding calls without it. Elsewhere unsigned calls are accepted with a warning |
+| `WEB_APP_URL` | none | The dashboard's address, shown when someone opens the API's root address |
 | `DB_SSL_CA` | none | PEM of the database's certificate authority. Setting it turns TLS on, which production needs |
 | `ADJUTOR_TIMEOUT_MS` | 3000 | Limit for a Karma lookup, 4000 at most |
 | `LATE_FEE_DAILY_RATE`, `LATE_FEE_CAP_RATE` | 0.005, 0.2 | Give the rule a new name in `late-fee.rules.ts` when changing these |

@@ -44,6 +44,17 @@ export function createApp() {
     }),
   );
 
+  app.get('/', (_req, res) => {
+    res.json({
+      service: 'LendsqrPay API',
+      status: 'running',
+      message: config.webAppUrl
+        ? `This is the API. Open the app at ${config.webAppUrl}`
+        : 'This is the API. The dashboard is served separately.',
+      app: config.webAppUrl,
+      health: '/health/ready',
+    });
+  });
   app.use('/health', healthRouter);
   app.use('/auth', authRouter);
   app.use('/wallet', walletRouter);

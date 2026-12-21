@@ -6,6 +6,8 @@ const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
+  // The dashboard's address, shown to anyone who opens the API's root address in a browser.
+  WEB_APP_URL: z.string().url().optional(),
   DB_HOST: z.string().default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().positive().default(3306),
   DB_USER: z.string().default('lendsqrpay'),
@@ -52,6 +54,7 @@ export const config = {
   port: env.PORT,
   logLevel: env.LOG_LEVEL,
   corsOrigins: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()),
+  webAppUrl: env.WEB_APP_URL ?? null,
   db: {
     host: env.DB_HOST,
     port: env.DB_PORT,
